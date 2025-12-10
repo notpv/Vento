@@ -29,6 +29,10 @@ export default function OrganizerDashboard() {
   const fetchMyEvents = async () => {
     try {
       const response = await eventsApi.getMyEvents()
+      console.log('📋 My Events API response:', response.data.events)
+      response.data.events?.forEach((event: any, idx: number) => {
+        console.log(`Event ${idx}: ID=${event.id}, Title=${event.title}`)
+      })
       setEvents(response.data.events)
     } catch (error) {
       console.error('Failed to fetch events:', error)
@@ -42,29 +46,29 @@ export default function OrganizerDashboard() {
       icon: Calendar,
       label: 'Total Events',
       value: events.length,
-      color: 'text-blue-400',
-      bg: 'bg-blue-500/20',
+      color: 'text-blue-600',
+      bg: 'bg-blue-100',
     },
     {
       icon: Users,
       label: 'Total Attendees',
       value: events.reduce((acc, e) => acc + (e.bookings_count || 0), 0),
-      color: 'text-green-400',
-      bg: 'bg-green-500/20',
+      color: 'text-green-600',
+      bg: 'bg-green-100',
     },
     {
       icon: Ticket,
       label: 'Tickets Sold',
       value: events.reduce((acc, e) => acc + (e.tickets_sold || 0), 0),
-      color: 'text-purple-400',
-      bg: 'bg-purple-500/20',
+      color: 'text-purple-600',
+      bg: 'bg-purple-100',
     },
     {
       icon: IndianRupee,
       label: 'Total Revenue',
       value: `₹${events.reduce((acc, e) => acc + (e.revenue || 0), 0).toLocaleString()}`,
-      color: 'text-yellow-400',
-      bg: 'bg-yellow-500/20',
+      color: 'text-amber-600',
+      bg: 'bg-amber-100',
     },
   ]
 
@@ -73,28 +77,28 @@ export default function OrganizerDashboard() {
     const now = new Date()
 
     if (event.status === 'cancelled') {
-      return { text: 'Cancelled', color: 'bg-red-500/20 text-red-400' }
+      return { text: 'Cancelled', color: 'bg-red-100 text-red-600' }
     }
     if (eventDate < now) {
-      return { text: 'Completed', color: 'bg-dark-600 text-dark-400' }
+      return { text: 'Completed', color: 'bg-gray-100 text-gray-600' }
     }
     if (event.status === 'published') {
-      return { text: 'Live', color: 'bg-green-500/20 text-green-400' }
+      return { text: 'Live', color: 'bg-green-100 text-green-600' }
     }
-    return { text: 'Draft', color: 'bg-yellow-500/20 text-yellow-400' }
+    return { text: 'Draft', color: 'bg-yellow-100 text-yellow-600' }
   }
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="w-12 h-12 border-4 border-primary-500 border-t-transparent rounded-full animate-spin" />
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+        <div className="w-12 h-12 border-4 border-teal-600 border-t-transparent rounded-full animate-spin" />
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen py-8 px-4">
-      <div className="container">
+    <div className="min-h-screen bg-gray-50 py-8 px-4">
+      <div className="max-w-7xl mx-auto">
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -102,8 +106,8 @@ export default function OrganizerDashboard() {
           {/* Header */}
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
             <div>
-              <h1 className="text-3xl font-montserrat font-bold">Organizer Dashboard</h1>
-              <p className="text-dark-400">Manage your events and track performance</p>
+              <h1 className="text-3xl font-montserrat font-bold text-gray-900">Organizer Dashboard</h1>
+              <p className="text-gray-500">Manage your events and track performance</p>
             </div>
             <Link to="/create-event" className="btn-primary flex items-center gap-2">
               <Plus className="w-5 h-5" />
@@ -119,15 +123,15 @@ export default function OrganizerDashboard() {
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: index * 0.1 }}
-                className="card"
+                className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm"
               >
                 <div className="flex items-center gap-4">
                   <div className={`p-3 rounded-xl ${stat.bg}`}>
                     <stat.icon className={`w-6 h-6 ${stat.color}`} />
                   </div>
                   <div>
-                    <p className="text-2xl font-bold">{stat.value}</p>
-                    <p className="text-sm text-dark-400">{stat.label}</p>
+                    <p className="text-2xl font-bold text-gray-900">{stat.value}</p>
+                    <p className="text-sm text-gray-500">{stat.label}</p>
                   </div>
                 </div>
               </motion.div>
@@ -135,10 +139,10 @@ export default function OrganizerDashboard() {
           </div>
 
           {/* Events Table */}
-          <div className="card">
+          <div className="bg-white rounded-xl border border-gray-200 p-6 shadow-sm">
             <div className="flex items-center justify-between mb-6">
-              <h2 className="text-xl font-semibold">My Events</h2>
-              <div className="flex items-center gap-2 text-sm text-dark-400">
+              <h2 className="text-xl font-semibold text-gray-900">My Events</h2>
+              <div className="flex items-center gap-2 text-sm text-gray-500">
                 <TrendingUp className="w-4 h-4" />
                 <span>{events.filter((e) => new Date(e.date) > new Date()).length} upcoming</span>
               </div>
@@ -146,9 +150,11 @@ export default function OrganizerDashboard() {
 
             {events.length === 0 ? (
               <div className="text-center py-12">
-                <Calendar className="w-16 h-16 text-dark-600 mx-auto mb-4" />
-                <h3 className="text-xl font-semibold mb-2">No events yet</h3>
-                <p className="text-dark-400 mb-6">Create your first event to get started</p>
+                <div className="w-20 h-20 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-4">
+                  <Calendar className="w-10 h-10 text-gray-400" />
+                </div>
+                <h3 className="text-xl font-semibold text-gray-900 mb-2">No events yet</h3>
+                <p className="text-gray-500 mb-6">Create your first event to get started</p>
                 <Link to="/create-event" className="btn-primary inline-flex items-center gap-2">
                   <Plus className="w-5 h-5" />
                   Create Event
@@ -158,19 +164,19 @@ export default function OrganizerDashboard() {
               <div className="overflow-x-auto">
                 <table className="w-full">
                   <thead>
-                    <tr className="border-b border-dark-700">
-                      <th className="text-left py-3 px-4 text-sm font-medium text-dark-400">Event</th>
-                      <th className="text-left py-3 px-4 text-sm font-medium text-dark-400 hidden md:table-cell">Date</th>
-                      <th className="text-left py-3 px-4 text-sm font-medium text-dark-400 hidden lg:table-cell">Attendees</th>
-                      <th className="text-left py-3 px-4 text-sm font-medium text-dark-400">Status</th>
-                      <th className="text-right py-3 px-4 text-sm font-medium text-dark-400">Actions</th>
+                    <tr className="border-b border-gray-200">
+                      <th className="text-left py-3 px-4 text-sm font-medium text-gray-500">Event</th>
+                      <th className="text-left py-3 px-4 text-sm font-medium text-gray-500 hidden md:table-cell">Date</th>
+                      <th className="text-left py-3 px-4 text-sm font-medium text-gray-500 hidden lg:table-cell">Attendees</th>
+                      <th className="text-left py-3 px-4 text-sm font-medium text-gray-500">Status</th>
+                      <th className="text-right py-3 px-4 text-sm font-medium text-gray-500">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
                     {events.map((event) => {
                       const status = getStatusBadge(event)
                       return (
-                        <tr key={event.id} className="border-b border-dark-800 hover:bg-dark-800/50 transition-colors">
+                        <tr key={event.id} className="border-b border-gray-100 hover:bg-gray-50 transition-colors">
                           <td className="py-4 px-4">
                             <div className="flex items-center gap-3">
                               <img
@@ -179,14 +185,14 @@ export default function OrganizerDashboard() {
                                 className="w-12 h-12 rounded-lg object-cover"
                               />
                               <div>
-                                <p className="font-medium line-clamp-1">{event.title}</p>
-                                <p className="text-sm text-dark-400">{event.city}</p>
+                                <p className="font-medium text-gray-900 line-clamp-1">{event.title}</p>
+                                <p className="text-sm text-gray-500">{event.city}</p>
                               </div>
                             </div>
                           </td>
                           <td className="py-4 px-4 hidden md:table-cell">
-                            <div className="flex items-center gap-2 text-sm">
-                              <Clock className="w-4 h-4 text-dark-400" />
+                            <div className="flex items-center gap-2 text-sm text-gray-600">
+                              <Clock className="w-4 h-4 text-gray-400" />
                               {new Date(event.date).toLocaleDateString('en-IN', {
                                 day: 'numeric',
                                 month: 'short',
@@ -195,8 +201,8 @@ export default function OrganizerDashboard() {
                             </div>
                           </td>
                           <td className="py-4 px-4 hidden lg:table-cell">
-                            <div className="flex items-center gap-2">
-                              <Users className="w-4 h-4 text-dark-400" />
+                            <div className="flex items-center gap-2 text-gray-600">
+                              <Users className="w-4 h-4 text-gray-400" />
                               <span>{event.bookings_count || 0} / {event.capacity}</span>
                             </div>
                           </td>
@@ -209,29 +215,29 @@ export default function OrganizerDashboard() {
                             <div className="relative flex justify-end">
                               <button
                                 onClick={() => setActiveMenu(activeMenu === event.id ? null : event.id)}
-                                className="p-2 hover:bg-dark-700 rounded-lg transition-colors"
+                                className="p-2 hover:bg-gray-100 rounded-lg transition-colors text-gray-600"
                               >
                                 <MoreVertical className="w-5 h-5" />
                               </button>
 
                               {activeMenu === event.id && (
-                                <div className="absolute right-0 top-full mt-1 w-40 bg-dark-800 rounded-xl border border-dark-700 shadow-xl z-10">
+                                <div className="absolute right-0 top-full mt-1 w-40 bg-white rounded-xl border border-gray-200 shadow-xl z-10">
                                   <Link
                                     to={`/events/${event.id}`}
-                                    className="flex items-center gap-2 px-4 py-2 hover:bg-dark-700 transition-colors"
+                                    className="flex items-center gap-2 px-4 py-2 text-gray-700 hover:bg-gray-50 transition-colors"
                                   >
                                     <Eye className="w-4 h-4" />
                                     View
                                   </Link>
                                   <Link
                                     to={`/edit-event/${event.id}`}
-                                    className="flex items-center gap-2 px-4 py-2 hover:bg-dark-700 transition-colors"
+                                    className="flex items-center gap-2 px-4 py-2 text-gray-700 hover:bg-gray-50 transition-colors"
                                   >
                                     <Edit className="w-4 h-4" />
                                     Edit
                                   </Link>
                                   <button
-                                    className="flex items-center gap-2 px-4 py-2 w-full text-red-400 hover:bg-red-500/10 transition-colors"
+                                    className="flex items-center gap-2 px-4 py-2 w-full text-red-600 hover:bg-red-50 transition-colors"
                                   >
                                     <Trash2 className="w-4 h-4" />
                                     Delete
@@ -253,3 +259,4 @@ export default function OrganizerDashboard() {
     </div>
   )
 }
+

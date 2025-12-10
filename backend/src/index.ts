@@ -14,7 +14,17 @@ import bookingRoutes from './routes/bookings';
 import aiRoutes from './routes/ai';
 import paymentRoutes from './routes/payments';
 import ticketRoutes from './routes/tickets';
-import razorpayRoutes from './routes/razorpay';
+import reviewRoutes from './routes/reviews';
+import waitlistRoutes from './routes/waitlist';
+import refundRoutes from './routes/refunds';
+import invoiceRoutes from './routes/invoices';
+import analyticsRoutes from './routes/analytics';
+import transferRoutes from './routes/transfers';
+import notificationRoutes from './routes/notifications';
+import schedulingRoutes from './routes/scheduling';
+
+// Import middleware
+import { apiLimiter, authLimiter, paymentLimiter } from './middleware/rateLimiter';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
@@ -34,8 +44,7 @@ const limiter = rateLimit({
 });
 app.use(limiter);
 
-// Body parsing - special handling for Razorpay webhooks
-app.use('/api/razorpay/webhook', express.raw({ type: 'application/json' }));
+// Body parsing
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 
@@ -44,18 +53,25 @@ app.get('/api/health', (req, res) => {
   res.json({ 
     status: 'healthy', 
     timestamp: new Date().toISOString(),
-    service: 'VENTO Backend API'
+    service: 'Vento API'
   });
 });
 
 // API Routes
-app.use('/api/auth', authRoutes);
+app.use('/api/auth', authLimiter, authRoutes);
 app.use('/api/events', eventRoutes);
 app.use('/api/bookings', bookingRoutes);
 app.use('/api/ai', aiRoutes);
-app.use('/api/payments', paymentRoutes);
+app.use('/api/payments', paymentLimiter, paymentRoutes);
 app.use('/api/tickets', ticketRoutes);
-app.use('/api/razorpay', razorpayRoutes);
+app.use('/api/reviews', reviewRoutes);
+app.use('/api/waitlist', waitlistRoutes);
+app.use('/api/refunds', refundRoutes);
+app.use('/api/invoices', invoiceRoutes);
+app.use('/api/analytics', analyticsRoutes);
+app.use('/api/transfers', transferRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/scheduling', schedulingRoutes);
 
 // 404 handler
 app.use((req, res) => {
@@ -72,8 +88,9 @@ app.use((err: Error, req: express.Request, res: express.Response, next: express.
 });
 
 app.listen(PORT, () => {
-  console.log(`🚀 VENTO Backend running on port ${PORT}`);
-  console.log(`📍 Health check: http://localhost:${PORT}/api/health`);
+  console.log(`🎭 Mock Payments Mode: ${process.env.MOCK_PAYMENTS === 'true' ? 'ENABLED' : 'DISABLED'}`);
+  console.log(`Vento API running on port ${PORT}`);
+  console.log(`Health check: http://localhost:${PORT}/api/health`);
 });
 
 export default app;

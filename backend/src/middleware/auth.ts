@@ -2,6 +2,15 @@ import { Request, Response, NextFunction } from 'express';
 import { supabase } from '../config/supabase.js';
 import { UserRole } from '../types/index.js';
 
+// Extended Request type with user property
+export interface AuthRequest extends Request {
+  user?: {
+    id: string;
+    email: string;
+    role: UserRole;
+  };
+}
+
 // Extend Express Request type
 declare global {
   namespace Express {

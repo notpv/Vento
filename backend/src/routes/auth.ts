@@ -111,7 +111,7 @@ router.post('/signout', authMiddleware, async (req: Request, res: Response): Pro
 // Get current user profile
 router.get('/me', authMiddleware, async (req: Request, res: Response): Promise<void> => {
   try {
-    const { data: profile, error } = await supabase
+    const { data: profile, error } = await supabaseAdmin
       .from('users')
       .select('*')
       .eq('id', req.user!.id)
@@ -134,10 +134,26 @@ router.patch('/me', authMiddleware, async (req: Request, res: Response): Promise
   try {
     const { name, phone, bio, avatar_url } = req.body;
 
-    const { data: profile, error } = await supabase
+    // First get existing profile data
+    const { data: existing } = await supabaseAdmin
+      .from('users')
+      .select('profile_data')
+      .eq('id', req.user!.id)
+      .single();
+
+    // Merge with existing data
+    const updatedProfileData = {
+      ...existing?.profile_data,
+      ...(name !== undefined && { name }),
+      ...(phone !== undefined && { phone }),
+      ...(bio !== undefined && { bio }),
+      ...(avatar_url !== undefined && { avatar_url }),
+    };
+
+    const { data: profile, error } = await supabaseAdmin
       .from('users')
       .update({
-        profile_data: { name, phone, bio, avatar_url },
+        profile_data: updatedProfileData,
         updated_at: new Date().toISOString(),
       })
       .eq('id', req.user!.id)
@@ -196,7 +212,7 @@ router.post('/request-organizer', authMiddleware, async (req: Request, res: Resp
   try {
     // For simplicity, auto-approve organizer requests
     // In production, you'd want an approval workflow
-    const { data, error } = await supabase
+    const { data, error } = await supabaseAdmin
       .from('users')
       .update({ role: 'organizer' })
       .eq('id', req.user!.id)

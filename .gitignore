@@ -49,5 +49,11 @@ coverage/
 .turbo
 *.tsbuildinfo
 
+# Personal files (exclude from git)
+test.txt
+SETUP.md
+vento_plan1.txt
+vento_plan2.txt
+
 # Supabase
 supabase/.temp/

@@ -20,9 +20,10 @@ export default function NotFound() {
           404
         </motion.h1>
 
-        <h2 className="text-2xl sm:text-3xl font-semibold mb-4">Page Not Found</h2>
-        <p className="text-dark-400 mb-8 max-w-md mx-auto">
-          Oops! The page you're looking for doesn't exist or has been moved.
+        <h2 className="text-2xl sm:text-3xl font-semibold mb-4">This page doesn't exist</h2>
+        <p className="text-gray-500 mb-8 max-w-md mx-auto">
+          The link might be broken, or the page may have been moved. 
+          Let's get you back on track.
         </p>
 
         <div className="flex flex-col sm:flex-row gap-4 justify-center">
@@ -42,3 +43,4 @@ export default function NotFound() {
     </div>
   )
 }
+

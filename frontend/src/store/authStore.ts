@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { supabase } from '../lib/supabase'
+import { authApi } from '../lib/api'
 import type { Session, User } from '@supabase/supabase-js'
 
 export type UserRole = 'admin' | 'organizer' | 'attendee'
@@ -27,11 +28,13 @@ interface AuthState {
   
   initialize: () => Promise<void>
   setUser: (user: User | null) => void
-  signUp: (email: string, password: string, name?: string) => Promise<{ error?: string }>
-  signIn: (email: string, password: string) => Promise<{ error?: string }>
+  fetchProfile: () => Promise<void>
+  signUp: (email: string, password: string, name?: string, phone?: string, isOrganizer?: boolean) => Promise<{ error?: string }>
+  signIn: (email: string, password: string, rememberMe?: boolean) => Promise<{ error?: string }>
   signInWithGoogle: () => Promise<{ error?: string }>
   signOut: () => Promise<void>
   updateProfile: (data: Partial<UserProfile['profile_data']>) => Promise<{ error?: string }>
+  deleteAccount: () => Promise<{ error?: string }>
   requestOrganizerRole: () => Promise<{ error?: string }>
 }
 
@@ -46,6 +49,22 @@ export const useAuthStore = create<AuthState>()(
 
       setUser: (user) => set({ user }),
 
+      fetchProfile: async () => {
+        try {
+          const { user } = get()
+          if (!user) return
+          
+          // Use API to bypass RLS
+          const response = await authApi.getProfile()
+          
+          if (response.data.user) {
+            set({ profile: response.data.user as UserProfile })
+          }
+        } catch (error) {
+          console.error('Error fetching profile:', error)
+        }
+      },
+
       initialize: async () => {
         try {
           set({ isLoading: true })
@@ -53,33 +72,48 @@ export const useAuthStore = create<AuthState>()(
           const { data: { session } } = await supabase.auth.getSession()
           
           if (session) {
-            const { data: profile } = await supabase
-              .from('users')
-              .select('*')
-              .eq('id', session.user.id)
-              .single()
-            
+            // Set basic user info immediately for faster UI
             set({
               user: session.user,
               session,
-              profile: profile as UserProfile | null,
+              isLoading: false,
+              isInitialized: true
             })
+            
+            // Fetch profile in background using API to bypass RLS
+            try {
+              const response = await authApi.getProfile()
+              if (response.data.user) {
+                set({ profile: response.data.user as UserProfile })
+              }
+            } catch (error) {
+              console.error('Error fetching profile during init:', error)
+            }
+          } else {
+            // No valid session
+            set({ user: null, session: null, profile: null })
           }
           
           // Listen for auth changes
-          supabase.auth.onAuthStateChange(async (_event, session) => {
+          supabase.auth.onAuthStateChange(async (event, session) => {
+            // If signed out event, clear everything
+            if (event === 'SIGNED_OUT') {
+              set({ user: null, session: null, profile: null })
+              return
+            }
+            
             if (session) {
-              const { data: profile } = await supabase
-                .from('users')
-                .select('*')
-                .eq('id', session.user.id)
-                .single()
+              set({ user: session.user, session })
               
-              set({
-                user: session.user,
-                session,
-                profile: profile as UserProfile | null,
-              })
+              // Fetch profile using API
+              try {
+                const response = await authApi.getProfile()
+                if (response.data.user) {
+                  set({ profile: response.data.user as UserProfile })
+                }
+              } catch (error) {
+                console.error('Error fetching profile on auth change:', error)
+              }
             } else {
               set({ user: null, session: null, profile: null })
             }
@@ -91,7 +125,7 @@ export const useAuthStore = create<AuthState>()(
         }
       },
 
-      signUp: async (email, password, name) => {
+      signUp: async (email, password, name, phone, isOrganizer) => {
         try {
           set({ isLoading: true })
           
@@ -99,7 +133,7 @@ export const useAuthStore = create<AuthState>()(
             email,
             password,
             options: {
-              data: { name },
+              data: { name, phone },
             },
           })
           
@@ -108,12 +142,12 @@ export const useAuthStore = create<AuthState>()(
           }
           
           if (data.user) {
-            // Create user profile
+            // Create user profile with phone and role
             await supabase.from('users').upsert({
               id: data.user.id,
               email: data.user.email,
-              role: 'attendee',
-              profile_data: { name: name || '' },
+              role: isOrganizer ? 'organizer' : 'attendee',
+              profile_data: { name: name || '', phone: phone || '' },
             })
           }
           
@@ -125,7 +159,7 @@ export const useAuthStore = create<AuthState>()(
         }
       },
 
-      signIn: async (email, password) => {
+      signIn: async (email, password, rememberMe = false) => {
         try {
           set({ isLoading: true })
           
@@ -139,17 +173,29 @@ export const useAuthStore = create<AuthState>()(
           }
           
           if (data.session) {
-            const { data: profile } = await supabase
-              .from('users')
-              .select('*')
-              .eq('id', data.user.id)
-              .single()
-            
             set({
               user: data.user,
               session: data.session,
-              profile: profile as UserProfile | null,
             })
+            
+            // Set session persistence based on rememberMe
+            if (rememberMe) {
+              // Session will persist across browser sessions
+              await supabase.auth.setSession({
+                access_token: data.session.access_token,
+                refresh_token: data.session.refresh_token,
+              })
+            }
+            
+            // Fetch profile using API to bypass RLS
+            try {
+              const response = await authApi.getProfile()
+              if (response.data.user) {
+                set({ profile: response.data.user as UserProfile })
+              }
+            } catch (error) {
+              console.error('Error fetching profile after sign in:', error)
+            }
           }
           
           return {}
@@ -180,8 +226,20 @@ export const useAuthStore = create<AuthState>()(
       },
 
       signOut: async () => {
-        await supabase.auth.signOut()
+        // Clear local state first
         set({ user: null, session: null, profile: null })
+        // Clear persisted storage
+        localStorage.removeItem('vento-auth')
+        
+        try {
+          // Sign out from Supabase with global scope to invalidate all sessions
+          await supabase.auth.signOut({ scope: 'global' })
+        } catch (error) {
+          console.error('Sign out error:', error)
+        }
+        
+        // Force a full page reload to clear any cached state
+        window.location.href = '/'
       },
 
       updateProfile: async (data) => {
@@ -189,27 +247,16 @@ export const useAuthStore = create<AuthState>()(
           const { profile } = get()
           if (!profile) return { error: 'No profile found' }
           
-          const { error } = await supabase
-            .from('users')
-            .update({
-              profile_data: { ...profile.profile_data, ...data },
-            })
-            .eq('id', profile.id)
+          // Use API to bypass RLS
+          const response = await authApi.updateProfile(data)
           
-          if (error) {
-            return { error: error.message }
+          if (response.data.user) {
+            set({ profile: response.data.user as UserProfile })
           }
-          
-          set({
-            profile: {
-              ...profile,
-              profile_data: { ...profile.profile_data, ...data },
-            },
-          })
           
           return {}
         } catch (error: any) {
-          return { error: error.message }
+          return { error: error.response?.data?.error || error.message }
         }
       },
 
@@ -218,18 +265,43 @@ export const useAuthStore = create<AuthState>()(
           const { profile } = get()
           if (!profile) return { error: 'No profile found' }
           
-          const { error } = await supabase
-            .from('users')
-            .update({ role: 'organizer' })
-            .eq('id', profile.id)
+          // Use API to bypass RLS
+          const response = await authApi.requestOrganizer()
           
-          if (error) {
-            return { error: error.message }
+          if (response.data.user) {
+            set({ profile: response.data.user as UserProfile })
           }
           
-          set({
-            profile: { ...profile, role: 'organizer' },
-          })
+          return {}
+        } catch (error: any) {
+          return { error: error.response?.data?.error || error.message }
+        }
+      },
+
+      deleteAccount: async () => {
+        try {
+          const { user, profile } = get()
+          if (!user || !profile) return { error: 'No user found' }
+          
+          // Delete user data from users table first
+          const { error: deleteProfileError } = await supabase
+            .from('users')
+            .delete()
+            .eq('id', user.id)
+          
+          if (deleteProfileError) {
+            return { error: deleteProfileError.message }
+          }
+          
+          // Sign out and clear local state
+          try {
+            await supabase.auth.signOut()
+          } catch (e) {
+            // Ignore sign out errors
+          }
+          
+          set({ user: null, session: null, profile: null })
+          localStorage.removeItem('vento-auth')
           
           return {}
         } catch (error: any) {

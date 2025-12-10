@@ -37,6 +37,7 @@ export interface Event {
     full_name?: string
     profile_data?: {
       name?: string
+      avatar_url?: string
     }
   }
   tickets?: Ticket[]

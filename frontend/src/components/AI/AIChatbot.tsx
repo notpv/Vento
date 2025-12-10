@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
+import { Link } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { X, Send, Bot, User, Sparkles } from 'lucide-react'
 import { aiApi } from '../../lib/api'
@@ -10,11 +11,55 @@ interface AIChatbotProps {
   onClose: () => void
 }
 
+// Helper function to render message with clickable links
+function renderMessageWithLinks(content: string) {
+  // Parse markdown-style links [text](/path) and convert to React Links
+  const parts: (string | JSX.Element)[] = [];
+  const linkRegex = /\[([^\]]+)\]\(([^)]+)\)/g;
+  let lastIndex = 0;
+  let match;
+  let keyIndex = 0;
+
+  while ((match = linkRegex.exec(content)) !== null) {
+    // Add text before the link
+    if (match.index > lastIndex) {
+      parts.push(content.slice(lastIndex, match.index));
+    }
+    
+    // Add the link
+    const [, linkText, linkPath] = match;
+    parts.push(
+      <Link 
+        key={keyIndex++} 
+        to={linkPath} 
+        className="text-teal-600 hover:text-teal-700 underline font-medium"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {linkText}
+      </Link>
+    );
+    
+    lastIndex = match.index + match[0].length;
+  }
+  
+  // Add remaining text
+  if (lastIndex < content.length) {
+    parts.push(content.slice(lastIndex));
+  }
+  
+  // If no links found, return original content
+  if (parts.length === 0) {
+    return content;
+  }
+  
+  return parts;
+}
+
 export default function AIChatbot({ eventId, eventTitle, onClose }: AIChatbotProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       role: 'assistant',
-      content: `Hi! I'm your AI assistant for "${eventTitle}". Ask me anything about this event - timing, location, what to expect, or any other questions you have!`
+      content: `Hey there! I'm Eve, your event assistant. Ask me anything about "${eventTitle}"—timing, location, what to bring, I've got you covered!`
     }
   ])
   const [input, setInput] = useState('')
@@ -47,7 +92,7 @@ export default function AIChatbot({ eventId, eventTitle, onClose }: AIChatbotPro
       console.error('Chat error:', error)
       setMessages(prev => [...prev, { 
         role: 'assistant', 
-        content: "I'm sorry, I couldn't process your question right now. Please try again or contact the organizer directly." 
+        content: "Sorry, I couldn't get an answer right now. You might want to reach out to the organizer directly for this one." 
       }])
     } finally {
       setIsLoading(false)
@@ -66,29 +111,29 @@ export default function AIChatbot({ eventId, eventTitle, onClose }: AIChatbotPro
       initial={{ opacity: 0, y: 20, scale: 0.95 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: 20, scale: 0.95 }}
-      className="fixed bottom-24 right-6 w-96 max-w-[calc(100vw-3rem)] h-[500px] max-h-[70vh] glass rounded-2xl shadow-2xl z-50 flex flex-col overflow-hidden"
+      className="fixed bottom-24 right-6 w-96 max-w-[calc(100vw-3rem)] h-[500px] max-h-[70vh] bg-white rounded-2xl shadow-2xl z-50 flex flex-col overflow-hidden border border-gray-200"
     >
       {/* Header */}
-      <div className="p-4 border-b border-dark-700 flex items-center justify-between bg-gradient-to-r from-primary-500/10 to-accent-500/10">
+      <div className="p-4 border-b border-gray-200 flex items-center justify-between bg-gradient-to-r from-teal-50 to-emerald-50">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-full bg-gradient-to-r from-primary-500 to-accent-500 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-full bg-teal-600 flex items-center justify-center">
             <Sparkles className="w-5 h-5 text-white" />
           </div>
           <div>
-            <h3 className="font-montserrat font-semibold">AI Assistant</h3>
-            <p className="text-xs text-dark-400">Powered by Gemini</p>
+            <h3 className="font-montserrat font-semibold text-gray-900">Eve</h3>
+            <p className="text-xs text-gray-500">Your Event Assistant</p>
           </div>
         </div>
         <button
           onClick={onClose}
-          className="p-2 hover:bg-dark-700/50 rounded-lg transition-colors"
+          className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
         >
-          <X className="w-5 h-5" />
+          <X className="w-5 h-5 text-gray-600" />
         </button>
       </div>
 
       {/* Messages */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-gray-50">
         <AnimatePresence>
           {messages.map((message, index) => (
             <motion.div
@@ -99,8 +144,8 @@ export default function AIChatbot({ eventId, eventTitle, onClose }: AIChatbotPro
             >
               <div className={`w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${
                 message.role === 'user' 
-                  ? 'bg-primary-500' 
-                  : 'bg-gradient-to-r from-primary-500 to-accent-500'
+                  ? 'bg-teal-600' 
+                  : 'bg-teal-600'
               }`}>
                 {message.role === 'user' ? (
                   <User className="w-4 h-4 text-white" />
@@ -110,10 +155,10 @@ export default function AIChatbot({ eventId, eventTitle, onClose }: AIChatbotPro
               </div>
               <div className={`max-w-[80%] p-3 rounded-2xl ${
                 message.role === 'user'
-                  ? 'bg-primary-500 text-white rounded-br-none'
-                  : 'bg-dark-800 rounded-bl-none'
+                  ? 'bg-teal-600 text-white rounded-br-none'
+                  : 'bg-white border border-gray-200 rounded-bl-none text-gray-700'
               }`}>
-                <p className="text-sm whitespace-pre-wrap">{message.content}</p>
+                <p className="text-sm whitespace-pre-wrap">{renderMessageWithLinks(message.content)}</p>
               </div>
             </motion.div>
           ))}
@@ -125,14 +170,14 @@ export default function AIChatbot({ eventId, eventTitle, onClose }: AIChatbotPro
             animate={{ opacity: 1 }}
             className="flex gap-3"
           >
-            <div className="w-8 h-8 rounded-full bg-gradient-to-r from-primary-500 to-accent-500 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-full bg-teal-600 flex items-center justify-center">
               <Bot className="w-4 h-4 text-white" />
             </div>
-            <div className="bg-dark-800 p-3 rounded-2xl rounded-bl-none">
+            <div className="bg-white border border-gray-200 p-3 rounded-2xl rounded-bl-none">
               <div className="flex gap-1">
-                <span className="w-2 h-2 bg-dark-500 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
-                <span className="w-2 h-2 bg-dark-500 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
-                <span className="w-2 h-2 bg-dark-500 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
+                <span className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
+                <span className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
+                <span className="w-2 h-2 bg-gray-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
               </div>
             </div>
           </motion.div>
@@ -142,29 +187,30 @@ export default function AIChatbot({ eventId, eventTitle, onClose }: AIChatbotPro
       </div>
 
       {/* Input */}
-      <div className="p-4 border-t border-dark-700">
+      <div className="p-4 border-t border-gray-200 bg-white">
         <div className="flex gap-2">
           <input
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyPress={handleKeyPress}
-            placeholder="Ask about this event..."
-            className="input-field flex-1 text-sm py-2"
+            placeholder="Ask anything..."
+            className="flex-1 text-sm py-2 px-4 rounded-xl border border-gray-300 focus:border-teal-500 focus:ring-2 focus:ring-teal-500/20 focus:outline-none bg-white text-gray-900 placeholder:text-gray-400"
             disabled={isLoading}
           />
           <button
             onClick={handleSend}
             disabled={!input.trim() || isLoading}
-            className="p-3 rounded-xl bg-gradient-to-r from-primary-500 to-accent-500 text-white disabled:opacity-50 disabled:cursor-not-allowed hover:opacity-90 transition-opacity"
+            className="p-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             <Send className="w-4 h-4" />
           </button>
         </div>
-        <p className="text-xs text-dark-500 mt-2 text-center">
-          AI may make mistakes. Verify important info with the organizer.
+        <p className="text-xs text-gray-400 mt-2 text-center">
+          AI responses may not always be accurate. When in doubt, check with the organizer.
         </p>
       </div>
     </motion.div>
   )
 }
+

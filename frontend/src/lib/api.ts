@@ -95,8 +95,22 @@ export const aiApi = {
   chat: (message: string, eventId: string, conversationHistory?: any[]) => 
     api.post('/ai/chat', { message, eventId, conversationHistory }),
   
+  // General chat without eventId - for global Eve assistant
+  generalChat: (message: string, conversationHistory?: any[]) => 
+    api.post('/ai/general-chat', { message, conversationHistory }),
+  
   generateTags: (title: string, description: string, category?: string) => 
     api.post('/ai/generate-tags', { title, description, category }),
+  
+  // New AI features
+  getRecommendations: (preferences?: any, limit?: number) => 
+    api.post('/ai/recommendations', { preferences, limit }),
+  
+  analyzeFeedback: (eventId: string, feedbackList: { text: string; rating?: number }[]) => 
+    api.post('/ai/analyze-feedback', { eventId, feedbackList }),
+  
+  generateSocialContent: (eventId: string) => 
+    api.post('/ai/generate-social', { eventId }),
 }
 
 // Payment API
@@ -145,6 +159,49 @@ export const authApi = {
   
   requestOrganizer: () => 
     api.post('/auth/request-organizer'),
+}
+
+// Review API
+export const reviewApi = {
+  getEventReviews: (eventId: string, params?: { page?: number; limit?: number; sort?: string }) =>
+    api.get(`/reviews/event/${eventId}`, { params }),
+  
+  create: (data: { event_id: string; rating: number; title?: string; content?: string; would_recommend?: boolean }) =>
+    api.post('/reviews', data),
+  
+  update: (id: string, data: { rating?: number; title?: string; content?: string; would_recommend?: boolean }) =>
+    api.patch(`/reviews/${id}`, data),
+  
+  delete: (id: string) =>
+    api.delete(`/reviews/${id}`),
+  
+  markHelpful: (id: string) =>
+    api.post(`/reviews/${id}/helpful`),
+  
+  getMyReview: (eventId: string) =>
+    api.get(`/reviews/my-review/${eventId}`),
+}
+
+// Waitlist API
+export const waitlistApi = {
+  join: (data: { event_id: string; ticket_id?: string; quantity?: number; notes?: string }) =>
+    api.post('/waitlist/join', data),
+  
+  leave: (eventId: string) =>
+    api.delete(`/waitlist/leave/${eventId}`),
+  
+  getStatus: (eventId: string) =>
+    api.get(`/waitlist/status/${eventId}`),
+  
+  getMyWaitlists: () =>
+    api.get('/waitlist/my-waitlists'),
+  
+  // Organizer endpoints
+  getEventWaitlist: (eventId: string) =>
+    api.get(`/waitlist/event/${eventId}`),
+  
+  notifyWaitlist: (eventId: string, count?: number) =>
+    api.post(`/waitlist/notify/${eventId}`, { count }),
 }
 
 export default api

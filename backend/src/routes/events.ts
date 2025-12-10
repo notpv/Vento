@@ -20,10 +20,11 @@ router.get('/', optionalAuth, async (req: Request, res: Response): Promise<void>
       status = 'published'
     } = req.query;
 
-    let query = supabase
+    let query = supabaseAdmin
       .from('events')
-      .select('*, users!organizer_id(email, profile_data)', { count: 'exact' })
-      .eq('status', status as string);
+      .select('*, users!organizer_id(id, email, profile_data)', { count: 'exact' })
+      .eq('status', status as string)
+      .gte('date', new Date().toISOString()); // Only show future events
 
     // Apply filters
     if (category) {
@@ -64,8 +65,27 @@ router.get('/', optionalAuth, async (req: Request, res: Response): Promise<void>
       return;
     }
 
+    // Calculate spots_left for each event by summing booking quantities
+    const eventsWithSpots = await Promise.all(
+      (data || []).map(async (event) => {
+        // Get sum of all quantities from confirmed bookings
+        const { data: bookings } = await supabaseAdmin
+          .from('bookings')
+          .select('quantity')
+          .eq('event_id', event.id)
+          .eq('status', 'confirmed');
+        
+        const totalBooked = bookings?.reduce((sum, b) => sum + (b.quantity || 0), 0) || 0;
+        
+        return {
+          ...event,
+          spots_left: event.capacity - totalBooked,
+        };
+      })
+    );
+
     res.json({
-      events: data,
+      events: eventsWithSpots,
       pagination: {
         page: pageNum,
         limit: limitNum,
@@ -79,12 +99,64 @@ router.get('/', optionalAuth, async (req: Request, res: Response): Promise<void>
   }
 });
 
+// Get organizer's events - MUST be before /:id route to avoid matching "organizer" as an ID
+router.get('/organizer/my-events', authMiddleware, requireRole('organizer', 'admin'), async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { data: events, error } = await supabaseAdmin
+      .from('events')
+      .select('*, tickets(*)')
+      .eq('organizer_id', req.user!.id)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      res.status(400).json({ error: error.message });
+      return;
+    }
+
+    // Get booking stats for each event
+    const eventsWithStats = await Promise.all(
+      events.map(async (event) => {
+        // Get all confirmed bookings for this event
+        const { data: bookings } = await supabaseAdmin
+          .from('bookings')
+          .select('quantity, total_amount')
+          .eq('event_id', event.id)
+          .eq('status', 'confirmed');
+
+        const bookingsCount = bookings?.length || 0;
+        const ticketsSold = bookings?.reduce((sum, b) => sum + (b.quantity || 0), 0) || 0;
+        const revenue = bookings?.reduce((sum, b) => sum + (b.total_amount || 0), 0) || 0;
+
+        // Extract city from location_data for frontend compatibility
+        const city = event.location_data?.city || '';
+
+        return {
+          ...event,
+          city, // Add city at top level for dashboard display
+          total_bookings: bookingsCount,
+          bookings_count: bookingsCount,
+          tickets_sold: ticketsSold,
+          revenue: revenue,
+          spots_left: event.capacity - ticketsSold,
+        };
+      })
+    );
+
+    res.json({ events: eventsWithStats });
+  } catch (error) {
+    console.error('Get organizer events error:', error);
+    res.status(500).json({ error: 'Failed to fetch events' });
+  }
+});
+
 // Get single event by ID (public)
 router.get('/:id', optionalAuth, async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
+    
+    console.log('🔍 Fetching event by ID:', id);
 
-    const { data: event, error } = await supabase
+    const { data: event, error } = await supabaseAdmin
       .from('events')
       .select(`
         *,
@@ -93,24 +165,28 @@ router.get('/:id', optionalAuth, async (req: Request, res: Response): Promise<vo
       `)
       .eq('id', id)
       .single();
+    
+    console.log('🔍 Event fetch result:', event ? `Found: ${event.title}` : 'Not found', error?.message || '');
 
     if (error || !event) {
       res.status(404).json({ error: 'Event not found' });
       return;
     }
 
-    // Get booking count
-    const { count: bookingCount } = await supabase
+    // Get total booked quantity
+    const { data: bookings } = await supabaseAdmin
       .from('bookings')
-      .select('*', { count: 'exact', head: true })
+      .select('quantity')
       .eq('event_id', id)
       .eq('status', 'confirmed');
+
+    const totalBooked = bookings?.reduce((sum, b) => sum + (b.quantity || 0), 0) || 0;
 
     res.json({
       event: {
         ...event,
-        booked_count: bookingCount || 0,
-        spots_left: event.capacity - (bookingCount || 0),
+        booked_count: totalBooked,
+        spots_left: event.capacity - totalBooked,
       },
     });
   } catch (error) {
@@ -122,13 +198,24 @@ router.get('/:id', optionalAuth, async (req: Request, res: Response): Promise<vo
 // Create new event (organizer/admin only)
 router.post('/', authMiddleware, requireRole('organizer', 'admin'), async (req: Request, res: Response): Promise<void> => {
   try {
+    // Extract tickets from request body - they go to a separate table
+    const { tickets: ticketsData, ...eventFields } = req.body;
+    
+    // Calculate price from tickets if not provided
+    let eventPrice = eventFields.price;
+    if (eventPrice === undefined && ticketsData && ticketsData.length > 0) {
+      eventPrice = Math.min(...ticketsData.map((t: any) => t.price || 0));
+    }
+    
     const eventData = {
-      ...req.body,
+      ...eventFields,
+      price: eventPrice || 0,
       organizer_id: req.user!.id,
       status: req.body.status || 'draft',
     };
 
-    const { data: event, error } = await supabase
+    // Use supabaseAdmin to bypass RLS (we've already verified role in middleware)
+    const { data: event, error } = await supabaseAdmin
       .from('events')
       .insert(eventData)
       .select()
@@ -140,8 +227,8 @@ router.post('/', authMiddleware, requireRole('organizer', 'admin'), async (req: 
     }
 
     // Create default ticket types if not provided
-    if (!req.body.tickets) {
-      await supabase.from('tickets').insert([
+    if (!ticketsData || ticketsData.length === 0) {
+      await supabaseAdmin.from('tickets').insert([
         {
           event_id: event.id,
           type: 'general',
@@ -151,11 +238,11 @@ router.post('/', authMiddleware, requireRole('organizer', 'admin'), async (req: 
         },
       ]);
     } else {
-      const tickets = req.body.tickets.map((ticket: any) => ({
+      const tickets = ticketsData.map((ticket: any) => ({
         ...ticket,
         event_id: event.id,
       }));
-      await supabase.from('tickets').insert(tickets);
+      await supabaseAdmin.from('tickets').insert(tickets);
     }
 
     res.status(201).json({ event });
@@ -169,9 +256,11 @@ router.post('/', authMiddleware, requireRole('organizer', 'admin'), async (req: 
 router.patch('/:id', authMiddleware, async (req: Request, res: Response): Promise<void> => {
   try {
     const { id } = req.params;
+    
+    console.log('📝 Update event request:', { id, body: req.body });
 
-    // Check ownership
-    const { data: existingEvent } = await supabase
+    // Check ownership using supabaseAdmin
+    const { data: existingEvent } = await supabaseAdmin
       .from('events')
       .select('organizer_id')
       .eq('id', id)
@@ -187,19 +276,40 @@ router.patch('/:id', authMiddleware, async (req: Request, res: Response): Promis
       return;
     }
 
-    const { data: event, error } = await supabase
+    // Extract tickets from request body - they go to a separate table
+    const { tickets: ticketsData, ...eventFields } = req.body;
+
+    // Use supabaseAdmin to bypass RLS
+    const { data: event, error } = await supabaseAdmin
       .from('events')
       .update({
-        ...req.body,
+        ...eventFields,
         updated_at: new Date().toISOString(),
       })
       .eq('id', id)
       .select()
       .single();
 
+    console.log('📝 Update result:', { event: event ? { id: event.id, price: event.price, status: event.status } : null, error });
+
     if (error) {
       res.status(400).json({ error: error.message });
       return;
+    }
+
+    // Update tickets if provided
+    if (ticketsData && Array.isArray(ticketsData)) {
+      // Delete existing tickets
+      await supabaseAdmin.from('tickets').delete().eq('event_id', id);
+
+      // Insert new tickets
+      if (ticketsData.length > 0) {
+        const tickets = ticketsData.map((ticket: any) => ({
+          event_id: id,
+          ...ticket
+        }));
+        await supabaseAdmin.from('tickets').insert(tickets);
+      }
     }
 
     res.json({ event });
@@ -245,43 +355,6 @@ router.delete('/:id', authMiddleware, async (req: Request, res: Response): Promi
   } catch (error) {
     console.error('Delete event error:', error);
     res.status(500).json({ error: 'Failed to delete event' });
-  }
-});
-
-// Get organizer's events
-router.get('/organizer/my-events', authMiddleware, requireRole('organizer', 'admin'), async (req: Request, res: Response): Promise<void> => {
-  try {
-    const { data: events, error } = await supabase
-      .from('events')
-      .select('*, tickets(*)')
-      .eq('organizer_id', req.user!.id)
-      .order('created_at', { ascending: false });
-
-    if (error) {
-      res.status(400).json({ error: error.message });
-      return;
-    }
-
-    // Get booking stats for each event
-    const eventsWithStats = await Promise.all(
-      events.map(async (event) => {
-        const { count } = await supabase
-          .from('bookings')
-          .select('*', { count: 'exact', head: true })
-          .eq('event_id', event.id)
-          .eq('status', 'confirmed');
-
-        return {
-          ...event,
-          total_bookings: count || 0,
-        };
-      })
-    );
-
-    res.json({ events: eventsWithStats });
-  } catch (error) {
-    console.error('Get organizer events error:', error);
-    res.status(500).json({ error: 'Failed to fetch events' });
   }
 });
 

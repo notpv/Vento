@@ -1,5 +1,5 @@
 import { Router, Request, Response } from 'express';
-import { supabase } from '../config/supabase.js';
+import { supabase, supabaseAdmin } from '../config/supabase.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { v4 as uuidv4 } from 'uuid';
 import QRCode from 'qrcode';
@@ -9,7 +9,8 @@ const router = Router();
 // Get user's bookings
 router.get('/my-bookings', authMiddleware, async (req: Request, res: Response): Promise<void> => {
   try {
-    const { data: bookings, error } = await supabase
+    // Use supabaseAdmin to bypass RLS since we've already verified the user via authMiddleware
+    const { data: bookings, error } = await supabaseAdmin
       .from('bookings')
       .select(`
         *,
@@ -36,7 +37,8 @@ router.get('/:id', authMiddleware, async (req: Request, res: Response): Promise<
   try {
     const { id } = req.params;
 
-    const { data: booking, error } = await supabase
+    // Use supabaseAdmin to bypass RLS
+    const { data: booking, error } = await supabaseAdmin
       .from('bookings')
       .select(`
         *,
@@ -67,7 +69,7 @@ router.get('/:id', authMiddleware, async (req: Request, res: Response): Promise<
 // Create booking (for free events or after payment)
 router.post('/', authMiddleware, async (req: Request, res: Response): Promise<void> => {
   try {
-    const { event_id, ticket_id, quantity = 1 } = req.body;
+    const { event_id, ticket_id, quantity = 1, payment_confirmed = false } = req.body;
 
     // Get event and ticket info
     const { data: event } = await supabase
@@ -98,12 +100,19 @@ router.post('/', authMiddleware, async (req: Request, res: Response): Promise<vo
       return;
     }
 
-    // For free events, create booking directly
-    if (ticket.price === 0) {
+    // Create booking for free events OR when payment is confirmed (from fake payment gateway)
+    if (ticket.price === 0 || payment_confirmed) {
       const bookingId = uuidv4();
       const qrCodeString = await QRCode.toDataURL(bookingId);
+      
+      // Calculate total with fees for paid events
+      const subtotal = ticket.price * quantity;
+      const convenienceFee = Math.round(subtotal * 0.02);
+      const gst = Math.round(convenienceFee * 0.18);
+      const totalAmount = subtotal + convenienceFee + gst;
 
-      const { data: booking, error } = await supabase
+      // Use supabaseAdmin to bypass RLS for server-side booking creation
+      const { data: booking, error } = await supabaseAdmin
         .from('bookings')
         .insert({
           id: bookingId,
@@ -112,7 +121,7 @@ router.post('/', authMiddleware, async (req: Request, res: Response): Promise<vo
           ticket_id,
           quantity,
           status: 'confirmed',
-          total_amount: 0,
+          total_amount: ticket.price === 0 ? 0 : totalAmount,
           qr_code_string: qrCodeString,
         })
         .select()
@@ -124,7 +133,7 @@ router.post('/', authMiddleware, async (req: Request, res: Response): Promise<vo
       }
 
       // Update sold count
-      await supabase
+      await supabaseAdmin
         .from('tickets')
         .update({ sold: ticket.sold + quantity })
         .eq('id', ticket_id);
@@ -152,9 +161,10 @@ router.patch('/:id/cancel', authMiddleware, async (req: Request, res: Response):
   try {
     const { id } = req.params;
 
-    const { data: booking } = await supabase
+    // Use supabaseAdmin to bypass RLS
+    const { data: booking } = await supabaseAdmin
       .from('bookings')
-      .select('*, tickets(*)')
+      .select('*, tickets(*), events(*)')
       .eq('id', id)
       .single();
 
@@ -173,10 +183,23 @@ router.patch('/:id/cancel', authMiddleware, async (req: Request, res: Response):
       return;
     }
 
+    // Check if event has already passed
+    if (new Date(booking.events.date) < new Date()) {
+      res.status(400).json({ error: 'Cannot cancel booking for past events' });
+      return;
+    }
+
+    // Calculate cancellation fee (10%)
+    const cancellationFee = Math.round(booking.total_amount * 0.10);
+    const refundAmount = booking.total_amount - cancellationFee;
+
     // Update booking status
-    const { data: updatedBooking, error } = await supabase
+    const { data: updatedBooking, error } = await supabaseAdmin
       .from('bookings')
-      .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+      .update({ 
+        status: 'cancelled', 
+        updated_at: new Date().toISOString() 
+      })
       .eq('id', id)
       .select()
       .single();
@@ -187,12 +210,16 @@ router.patch('/:id/cancel', authMiddleware, async (req: Request, res: Response):
     }
 
     // Restore ticket count
-    await supabase
+    await supabaseAdmin
       .from('tickets')
       .update({ sold: Math.max(0, booking.tickets.sold - booking.quantity) })
       .eq('id', booking.ticket_id);
 
-    res.json({ booking: updatedBooking });
+    res.json({ 
+      booking: updatedBooking,
+      cancellation_fee: cancellationFee,
+      refund_amount: refundAmount
+    });
   } catch (error) {
     console.error('Cancel booking error:', error);
     res.status(500).json({ error: 'Failed to cancel booking' });
